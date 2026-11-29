@@ -4,9 +4,11 @@ import { join } from 'node:path';
 // Multi-view Kociemba two-phase solver. For each cube, all 24 whole-cube
 // rotations x {original, inverse} are searched (phase 1 to min depth +3,
 // up to 30 G1 states per depth, phase 2 by IDA*) and the shortest solution
-// wins; a cheap two-phase solve is the fallback if no view finds one.
-// All pruning tables are built at runtime by BFS; the repo ships only
-// this code. Deterministic: fixed node budgets, no clock, no randomness.
+// wins; if still above 17 moves, a deep search enumerates G1 states at
+// depth 12 (fast coordinate-only DFS) in the most promising views. A cheap
+// two-phase solve is the fallback if no view finds one. All pruning tables
+// are built at runtime by BFS; the repo ships only this code.
+// Deterministic: fixed node budgets, no clock, no randomness.
 
 // --- move data: faces U R F D L B; per face 16 base-12 chars ----------
 // corner cycle (4 srcs), corner-orientation deltas, edge cycle, edge flips.
@@ -197,6 +199,59 @@ function p2(cp: number, ep: number, sl: number, lim: number, prev: number): bool
   return false;
 }
 
+// Fast coordinate-only G1 enumeration at exact depth d1 (no cubie state in
+// the hot loop; ~24M nodes/s). cb(path) per G1 state; return true to stop.
+// Returns the number of G1 states enumerated.
+function enumG1(tw0: number, fl0: number, sl0: number, d1: number, maxN: number, cb: (path: number[]) => boolean): number {
+  const path = new Array(d1);
+  let count = 0;
+  const dfs = (tw: number, fl: number, sl: number, depth: number, prev: number): boolean => {
+    if (count >= maxN) return true;
+    const h1 = Math.max(SF[sl * 2048 + fl], ST[sl * 2187 + tw]);
+    if (h1 > d1 - depth) return false;
+    if (h1 === 0 && depth === d1) { count++; return cb(path.slice(0, depth)); }
+    if (depth === d1) return false;
+    for (let m = 0; m < 18; m++) {
+      if (prev >= 0) { const pf = (prev / 3) | 0, cf = (m / 3) | 0; if (cf === pf || (cf === (pf + 3) % 6 && cf < pf)) continue; }
+      path[depth] = m;
+      if (dfs(TW[tw * 18 + m], FL[fl * 18 + m], SL[sl * 18 + m], depth + 1, m)) return true;
+      if (count >= maxN) return true;
+    }
+    return false;
+  };
+  dfs(tw0, fl0, sl0, 0, -1);
+  return count;
+}
+
+// Deep search in one view frame: G1 states at depth d1 via enumG1, each
+// replayed to (cp,ep,sp) and tested with phase 2. Returns the best
+// solution (view-frame moves) strictly shorter than bestLen, or null.
+function deepView(st: number[][], bestLen: number, d1: number): number[] | null {
+  const tw0 = twist(st), fl0 = flip(st), sl0 = slice(st);
+  const h1 = Math.max(SF[sl0 * 2048 + fl0], ST[sl0 * 2187 + tw0]);
+  if (h1 > d1 || d1 >= bestLen) return null;
+  let best: number[] | null = null;
+  const w = [st[0].slice(), st[1].slice(), st[2].slice(), st[3].slice()];
+  enumG1(tw0, fl0, sl0, d1, 1e9, (path) => {
+    for (let i = 0; i < 4; i++) for (let j = 0; j < st[i].length; j++) w[i][j] = st[i][j];
+    for (const m of path) app(w, m);
+    const cp = prank(w[0], 8), ep = prank(w[2].slice(0, 8), 8), sp = prank(w[2].slice(8).map(x => x - 8), 4);
+    const h2 = Math.max(SC[sp * 40320 + cp], SE[sp * 40320 + ep]);
+    if (d1 + h2 >= bestLen) return false;
+    for (let d2 = h2; d2 < bestLen - d1; d2++) {
+      nodes = 0; over = false; BUD = 500000; p2path = [];
+      if (p2(cp, ep, sp, d2, -1)) {
+        const sol = [...path, ...p2path.map(k => P2[k])];
+        if (sol.length < bestLen) { best = sol; bestLen = sol.length; }
+        break;
+      }
+      if (over) break;
+    }
+    return false;
+  });
+  return best;
+}
+
 
 // --- rotations: the 24 whole-cube rotations, generated from X and Y ------
 function buildRots() {
@@ -250,24 +305,30 @@ function findG1(st: number[][], d1: number, N: number) {
 }
 
 // Best two-phase solution for one state, strictly shorter than bestLen.
+// Uses the fast coordinate-only G1 enumeration (enumG1) + replay.
 function twoPhaseView(st: number[][], bestLen: number) {
   const tw = twist(st), fl = flip(st), sl = slice(st);
   const h1 = Math.max(SF[sl * 2048 + fl], ST[sl * 2187 + tw]);
   let best: number[] | null = null;
+  const w = [st[0].slice(), st[1].slice(), st[2].slice(), st[3].slice()];
   for (let d1 = h1; d1 <= h1 + 3 && d1 < bestLen; d1++) {
-    for (const g of findG1(st, d1, 30)) {
-      const h2 = Math.max(SC[g.sp * 40320 + g.cp], SE[g.sp * 40320 + g.ep]);
-      if (d1 + h2 >= bestLen) continue;
+    enumG1(tw, fl, sl, d1, 30, (path) => {
+      for (let i = 0; i < 4; i++) for (let j = 0; j < st[i].length; j++) w[i][j] = st[i][j];
+      for (const m of path) app(w, m);
+      const cp = prank(w[0], 8), ep = prank(w[2].slice(0, 8), 8), sp = prank(w[2].slice(8).map(x => x - 8), 4);
+      const h2 = Math.max(SC[sp * 40320 + cp], SE[sp * 40320 + ep]);
+      if (d1 + h2 >= bestLen) return false;
       for (let d2 = h2; d2 < bestLen - d1; d2++) {
         nodes = 0; over = false; BUD = 500000; p2path = [];
-        if (p2(g.cp, g.ep, g.sp, d2, -1)) {
-          const sol = [...g.path, ...p2path.map(k => P2[k])];
+        if (p2(cp, ep, sp, d2, -1)) {
+          const sol = [...path, ...p2path.map(k => P2[k])];
           if (sol.length < bestLen) { best = sol; bestLen = sol.length; }
           break;
         }
         if (over) break;
       }
-    }
+      return false;
+    });
   }
   return best;
 }
@@ -292,16 +353,35 @@ function cheapSolve(st: number[][]) {
 function solveCube(s: string) {
   let best: number[] | null = null;
   let bestLen = 99;
+  const views: { st: number[][], h1: number, fm: number[], invFm: number[], inv: boolean }[] = [];
   for (let ri = 0; ri < 24; ri++) {
     const fm = RFM[ri], invFm = [0, 1, 2, 3, 4, 5].map(f => fm.indexOf(f));
     for (const inv of [false, true]) {
       let st = parse(viewStr(s, ri));
       if (inv) st = invState(st);
+      const tw = twist(st), fl = flip(st), sl = slice(st);
+      const h1 = Math.max(SF[sl * 2048 + fl], ST[sl * 2187 + tw]);
+      views.push({ st, h1, fm, invFm, inv });
       const sol = twoPhaseView(st, bestLen);
       if (sol) {
         let moves = [...sol];
         if (inv) moves = moves.reverse().map(m => INV[m]);
         moves = moves.map(m => invFm[(m / 3) | 0] * 3 + (m % 3));
+        if (moves.length < bestLen) { best = moves; bestLen = moves.length; }
+      }
+    }
+  }
+  // Deep search: if still above 17, enumerate G1 at depth 12 in the most
+  // promising views (smallest h1 first) and keep the shortest solution.
+  if (bestLen > 17) {
+    views.sort((a, b) => a.h1 - b.h1);
+    for (let vi = 0; vi < 3 && vi < views.length && bestLen > 17; vi++) {
+      const v = views[vi];
+      const sol = deepView(v.st, bestLen, 12);
+      if (sol) {
+        let moves = [...sol];
+        if (v.inv) moves = moves.reverse().map(m => INV[m]);
+        moves = moves.map(m => v.invFm[(m / 3) | 0] * 3 + (m % 3));
         if (moves.length < bestLen) { best = moves; bestLen = moves.length; }
       }
     }
