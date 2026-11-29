@@ -30,7 +30,7 @@ let ROTS: number[][] = [], RFM: number[][] = [];
 let CPM: Uint8Array, COM: Uint8Array, EPM: Uint8Array, EOM: Uint8Array, INV: number[];
 let TW: Uint16Array, FL: Uint16Array, SL: Uint16Array;
 let C2: Uint16Array, E2: Uint16Array, S2: Uint8Array;
-let SF: Int8Array, ST: Int8Array, SC: Int8Array, SE: Int8Array;
+let SF: Int8Array, ST: Int8Array, SC: Int8Array, SE: Int8Array, TF: Int8Array;
 let nodes = 0, BUD = 0, over = false;
 let p2path: number[] = [];
 const tc = new Array(8), to = new Array(8), te = new Array(12), tn = new Array(12);
@@ -174,6 +174,34 @@ function buildPruning() {
   SE = bfs(S2, E2, 40320, 10, 0, 0);
 }
 
+// (twist, flip) joint distance table: BFS from (0,0) over 2187x2048.
+// Tightens the phase-1 heuristic h1 = max(SF, ST, TF) and cuts the DFS
+// ~3x, which is what makes depth 13 affordable.
+function buildTF() {
+  const N = 2187 * 2048;
+  TF = new Int8Array(N).fill(-1);
+  TF[0] = 0;
+  let frontier = [0], depth = 0;
+  while (frontier.length) {
+    depth++;
+    const next: number[] = [];
+    for (const code of frontier) {
+      const t = (code / 2048) | 0, f = code % 2048;
+      for (let m = 0; m < 18; m++) {
+        const nc = TW[t * 18 + m] * 2048 + FL[f * 18 + m];
+        if (TF[nc] === -1) { TF[nc] = depth; next.push(nc); }
+      }
+    }
+    frontier = next;
+  }
+}
+
+// Phase-1 lower bound: max of the (slice,flip), (slice,twist) and
+// (twist,flip) distances.
+function h1of(tw: number, fl: number, sl: number) {
+  return Math.max(SF[sl * 2048 + fl], ST[sl * 2187 + tw], TF[tw * 2048 + fl]);
+}
+
 // --- search ------------------------------------------------------------
 // Phase 2: IDA* on (cornerPerm, edgePerm, slicePerm) within G1.
 function p2(cp: number, ep: number, sl: number, lim: number, prev: number): boolean {
@@ -207,7 +235,7 @@ function enumG1(tw0: number, fl0: number, sl0: number, d1: number, maxN: number,
   let count = 0;
   const dfs = (tw: number, fl: number, sl: number, depth: number, prev: number): boolean => {
     if (count >= maxN) return true;
-    const h1 = Math.max(SF[sl * 2048 + fl], ST[sl * 2187 + tw]);
+    const h1 = h1of(tw, fl, sl);
     if (h1 > d1 - depth) return false;
     if (h1 === 0 && depth === d1) { count++; return cb(path.slice(0, depth)); }
     if (depth === d1) return false;
@@ -228,7 +256,7 @@ function enumG1(tw0: number, fl0: number, sl0: number, d1: number, maxN: number,
 // solution (view-frame moves) strictly shorter than bestLen, or null.
 function deepView(st: number[][], bestLen: number, d1: number): number[] | null {
   const tw0 = twist(st), fl0 = flip(st), sl0 = slice(st);
-  const h1 = Math.max(SF[sl0 * 2048 + fl0], ST[sl0 * 2187 + tw0]);
+  const h1 = h1of(tw0, fl0, sl0);
   if (h1 > d1 || d1 >= bestLen) return null;
   let best: number[] | null = null;
   const w = [st[0].slice(), st[1].slice(), st[2].slice(), st[3].slice()];
@@ -285,7 +313,7 @@ function findG1(st: number[][], d1: number, N: number) {
   const out: { cp: number, ep: number, sp: number, path: number[] }[] = [], path: number[] = [];
   const dfs = (tw: number, fl: number, sl: number, depth: number, prev: number): void => {
     if (out.length >= N) return;
-    const h1 = Math.max(SF[sl * 2048 + fl], ST[sl * 2187 + tw]);
+    const h1 = h1of(tw, fl, sl);
     if (h1 > d1 - depth) return;
     if (h1 === 0 && depth === d1) {
       out.push({ cp: prank(st[0], 8), ep: prank(st[2].slice(0, 8), 8), sp: prank(st[2].slice(8).map(x => x - 8), 4), path: [...path] });
@@ -306,29 +334,36 @@ function findG1(st: number[][], d1: number, N: number) {
 
 // Best two-phase solution for one state, strictly shorter than bestLen.
 // Uses the fast coordinate-only G1 enumeration (enumG1) + replay.
+// G1 states are tested in order of increasing phase-2 heuristic h2, so
+// the result does not depend on DFS enumeration order.
 function twoPhaseView(st: number[][], bestLen: number) {
   const tw = twist(st), fl = flip(st), sl = slice(st);
-  const h1 = Math.max(SF[sl * 2048 + fl], ST[sl * 2187 + tw]);
+  const h1 = h1of(tw, fl, sl);
   let best: number[] | null = null;
   const w = [st[0].slice(), st[1].slice(), st[2].slice(), st[3].slice()];
   for (let d1 = h1; d1 <= h1 + 3 && d1 < bestLen; d1++) {
-    enumG1(tw, fl, sl, d1, 30, (path) => {
+    const cand: { h2: number, cp: number, ep: number, sp: number, path: number[] }[] = [];
+    enumG1(tw, fl, sl, d1, 1000, (path) => {
       for (let i = 0; i < 4; i++) for (let j = 0; j < st[i].length; j++) w[i][j] = st[i][j];
       for (const m of path) app(w, m);
       const cp = prank(w[0], 8), ep = prank(w[2].slice(0, 8), 8), sp = prank(w[2].slice(8).map(x => x - 8), 4);
       const h2 = Math.max(SC[sp * 40320 + cp], SE[sp * 40320 + ep]);
-      if (d1 + h2 >= bestLen) return false;
-      for (let d2 = h2; d2 < bestLen - d1; d2++) {
+      if (d1 + h2 < bestLen) cand.push({ h2, cp, ep, sp, path: [...path] });
+      return false;
+    });
+    cand.sort((a, b) => a.h2 - b.h2);
+    for (let ci = 0; ci < 30 && ci < cand.length; ci++) {
+      const g = cand[ci];
+      for (let d2 = g.h2; d2 < bestLen - d1; d2++) {
         nodes = 0; over = false; BUD = 500000; p2path = [];
-        if (p2(cp, ep, sp, d2, -1)) {
-          const sol = [...path, ...p2path.map(k => P2[k])];
+        if (p2(g.cp, g.ep, g.sp, d2, -1)) {
+          const sol = [...g.path, ...p2path.map(k => P2[k])];
           if (sol.length < bestLen) { best = sol; bestLen = sol.length; }
           break;
         }
         if (over) break;
       }
-      return false;
-    });
+    }
   }
   return best;
 }
@@ -336,7 +371,7 @@ function twoPhaseView(st: number[][], bestLen: number) {
 // Cheap guaranteed solve in the original frame (safety net).
 function cheapSolve(st: number[][]) {
   const tw = twist(st), fl = flip(st), sl = slice(st);
-  const h1 = Math.max(SF[sl * 2048 + fl], ST[sl * 2187 + tw]);
+  const h1 = h1of(tw, fl, sl);
   for (let d1 = h1; d1 <= h1 + 2; d1++) {
     for (const g of findG1(st, d1, 6)) {
       const h2 = Math.max(SC[g.sp * 40320 + g.cp], SE[g.sp * 40320 + g.ep]);
@@ -360,7 +395,7 @@ function solveCube(s: string) {
       let st = parse(viewStr(s, ri));
       if (inv) st = invState(st);
       const tw = twist(st), fl = flip(st), sl = slice(st);
-      const h1 = Math.max(SF[sl * 2048 + fl], ST[sl * 2187 + tw]);
+      const h1 = h1of(tw, fl, sl);
       views.push({ st, h1, fm, invFm, inv });
       const sol = twoPhaseView(st, bestLen);
       if (sol) {
@@ -372,11 +407,23 @@ function solveCube(s: string) {
     }
   }
   // Deep search: if still above 17, enumerate G1 at depth 12 in the most
-  // promising views (smallest h1 first) and keep the shortest solution.
+  // promising views and keep the shortest solution. Views are picked
+  // per axis (UD/RL/FB, by where the view sends the U face) so every axis
+  // is covered: the best view is often not the one with smallest h1.
   if (bestLen > 17) {
-    views.sort((a, b) => a.h1 - b.h1);
-    for (let vi = 0; vi < 3 && vi < views.length && bestLen > 17; vi++) {
-      const v = views[vi];
+    const axisOf = (v: { fm: number[] }) => {
+      const a = v.fm[0], b = v.fm[3];
+      return (a === 0 || a === 3) ? 0 : (a === 1 || a === 4) ? 1 : 2;
+    };
+    const byAxis: { st: number[][], h1: number, fm: number[], invFm: number[], inv: boolean }[][] = [[], [], []];
+    for (const v of views) byAxis[axisOf(v)].push(v);
+    const deepViews: typeof views = [];
+    for (let ax = 0; ax < 3; ax++) {
+      byAxis[ax].sort((a, b) => a.h1 - b.h1);
+      for (let k = 0; k < 3 && k < byAxis[ax].length; k++) deepViews.push(byAxis[ax][k]);
+    }
+    for (const v of deepViews) {
+      if (bestLen <= 17) break;
       const sol = deepView(v.st, bestLen, 12);
       if (sol) {
         let moves = [...sol];
@@ -395,6 +442,7 @@ const O = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
 buildMoves();
 buildCoordMoves();
 buildPruning();
+buildTF();
 buildRots();
 for (const id of readdirSync(I).sort()) {
   const s = readFileSync(join(I, id, 'cube.txt'), 'utf8').trim();

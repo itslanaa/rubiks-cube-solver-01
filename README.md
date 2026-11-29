@@ -34,8 +34,8 @@ spaces, e.g. `U R2 F'`). Outside the container, `MAKEFUN_INPUT_DIR` and
 
 ## Practice-set result (kit scorer, verified)
 
-Score **724,554** (passed=1, 10/10 answered, every solution replays to
-solved). Per instance: i001 16 moves, i002 17, i003 18, i004 20, i005 18,
-i006 19, i007 19, i008 19, i009 20, i010 17. Single-CPU wall time about
-31 seconds for the whole set of 10 (limit 60 s); two runs produce
+Score **740,829** (passed=1, 10/10 answered, every solution replays to
+solved). Per instance: i001 16 moves, i002 17, i003 16, i004 20, i005 17,
+i006 19, i007 20, i008 19, i009 20, i010 17. Single-CPU wall time about
+41–45 seconds for the whole set of 10 (limit 60 s); two runs produce
 byte-identical outputs.
