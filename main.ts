@@ -290,7 +290,7 @@ function sC(s){
     const dv=[];
     for(let a=0;a<3;a++){
       by[a].sort((x,y)=>x.h1-y.h1);
-      for(let k=0;k<3&&k<by[a].length;k++)dv.push(by[a][k]);
+      for(let k=0;k<2&&k<by[a].length;k++)dv.push(by[a][k]);
     }
     for(const v of dv){
       if(bestLen<=17)break;
@@ -303,10 +303,11 @@ function sC(s){
       }
     }
   }
+  for(const R of[4,0]){
   if(bestLen>19){
     for(const v of vs){
       if(bestLen<=17)break;
-      if(v.inv||v.ri!==4)continue;
+      if(v.inv||v.ri!==R)continue;
       const sol=dV(v.st,bestLen,13);
       if(sol){
         let mv=[...sol];
@@ -315,6 +316,7 @@ function sC(s){
         if(mv.length<bestLen){best=mv;bestLen=mv.length}
       }
     }
+  }
   }
   if(!best)best=tV(parse(s),99)||[];
   return best;
