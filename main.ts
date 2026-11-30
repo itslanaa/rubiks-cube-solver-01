@@ -10,7 +10,7 @@ const RX="edcba`_^];>A:=@9<?012345678BCDEFGHIJZWT[XU\\YVSRQPONMLK";
 const RY="258147036BCDEFGHIJTUVWXYZ[\\QNKROLSPM]^_`abcde9:;<=>?@A";
 let RO=[],RF=[];
 let CPM,COM,EPM,EOM,INV,TW,FL,SL,C2,E2,S2,SF,ST,SC,SE,TF;
-let nodes=0,BUD=0,over=false,p2p=[];
+let nodes=0,BUD=0,over=false,p2p=[],G=0;
 const tc=new Array(8),to=new Array(8),te=new Array(12),tn=new Array(12);
 function C(n,k){if(k<0||k>n)return 0;let r=1;for(let i=0;i<k;i++)r=r*(n-i)/(i+1);return r}
 function bM(){
@@ -265,7 +265,7 @@ function tV(st,bestLen){
   return best;
 }
 function sC(s){
-  let best=null,bestLen=99;
+  let best=null,L=99;
   const vs=[];
   for(let ri=0;ri<24;ri++){
     const fm=RF[ri],iF=[0,1,2,3,4,5].map(f=>fm.indexOf(f));
@@ -274,46 +274,47 @@ function sC(s){
       if(inv)st=iS(st);
       const h0=h1(tw(st),fl(st),sl(st));
       vs.push({st,h1:h0,fm,invFm:iF,inv,ri});
-      const sol=tV(st,bestLen);
+      const sol=tV(st,L);
       if(sol){
         let mv=[...sol];
         if(inv)mv=mv.reverse().map(m=>INV[m]);
         mv=mv.map(m=>iF[(m/3)|0]*3+(m%3));
-        if(mv.length<bestLen){best=mv;bestLen=mv.length}
+        if(mv.length<L){best=mv;L=mv.length}
       }
     }
   }
-  if(bestLen>17){
+  if(L>17){
     const ax=v=>{const a=v.fm[0];return (a===0||a===3)?0:(a===1||a===4)?1:2};
     const by=[[],[],[]];
     for(const v of vs)by[ax(v)].push(v);
     const dv=[];
     for(let a=0;a<3;a++){
       by[a].sort((x,y)=>x.h1-y.h1);
-      for(let k=0;k<2&&k<by[a].length;k++)dv.push(by[a][k]);
+      for(let k=0;k<2&&k<by[a].length;k++)if(a||!k)dv.push(by[a][k]);
     }
     for(const v of dv){
-      if(bestLen<=17)break;
-      const sol=dV(v.st,bestLen,12);
+      if(L<=17)break;
+      const sol=dV(v.st,L,12);
       if(sol){
         let mv=[...sol];
         if(v.inv)mv=mv.reverse().map(m=>INV[m]);
         mv=mv.map(m=>v.invFm[(m/3)|0]*3+(m%3));
-        if(mv.length<bestLen){best=mv;bestLen=mv.length}
+        if(mv.length<L){best=mv;L=mv.length}
       }
     }
   }
+  const h=L>19;
   for(const R of[4,0]){
-  if(bestLen>19){
+  if(L>17){
     for(const v of vs){
-      if(bestLen<=17)break;
-      if(v.inv||v.ri!==R)continue;
-      const sol=dV(v.st,bestLen,13);
+      if(L<=17)break;
+      if(v.ri-R||h==v.inv||!h&&(G||R))continue;
+      const sol=dV(v.st,L,13);
       if(sol){
         let mv=[...sol];
         if(v.inv)mv=mv.reverse().map(m=>INV[m]);
         mv=mv.map(m=>v.invFm[(m/3)|0]*3+(m%3));
-        if(mv.length<bestLen){best=mv;bestLen=mv.length}
+        if(mv.length<L){best=mv;L=mv.length;if(v.inv)G=1}
       }
     }
   }
