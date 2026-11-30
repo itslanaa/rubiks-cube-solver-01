@@ -240,7 +240,7 @@ function tV(st,bestLen){
   const w=[st[0].slice(),st[1].slice(),st[2].slice(),st[3].slice()];
   for(let d1=h0;d1<=h0+3&&d1<bestLen;d1++){
     const cand=[];
-    eG(tw0,fl0,sl0,d1,1000,path=>{
+    eG(tw0,fl0,sl0,d1,500,path=>{
       for(let i=0;i<4;i++)for(let j=0;j<st[i].length;j++)w[i][j]=st[i][j];
       for(const m of path)app(w,m);
       const cp=pr(w[0],8),ep=pr(w[2].slice(0,8),8),sp=pr(w[2].slice(8).map(x=>x-8),4);
@@ -290,7 +290,7 @@ function sC(s){
     const dv=[];
     for(let a=0;a<3;a++){
       by[a].sort((x,y)=>x.h1-y.h1);
-      for(let k=0;k<2&&k<by[a].length;k++)if(a||!k)dv.push(by[a][k]);
+      for(let k=0;k<2&&k<by[a].length;k++)if((a||!k)&&(a!==2||!k))dv.push(by[a][k]);
     }
     for(const v of dv){
       if(L<=17)break;
