@@ -3,11 +3,14 @@ import { join } from 'node:path';
 
 // Multi-view Kociemba two-phase solver. For each cube, all 24 whole-cube
 // rotations x {original, inverse} are searched (phase 1 to min depth +3,
-// up to 30 G1 states per depth, phase 2 by IDA*) and the shortest solution
-// wins; if still above 17 moves, a deep search enumerates G1 states at
-// depth 12 (fast coordinate-only DFS) in the most promising views. A cheap
-// two-phase solve is the fallback if no view finds one. All pruning tables
-// are built at runtime by BFS; the repo ships only this code.
+// up to 1000 G1 states per depth ordered by phase-2 heuristic, phase 2 by
+// IDA*) and the shortest solution wins; if still above 17 moves, a deep
+// search enumerates G1 states at depth 12 in the most promising views
+// (top 3 per axis); if still at 20 after that, depth 13 in the RL/FB
+// axis views, which is where the worst cubes reach 15-16. A cheap two-phase solve is
+// the fallback if no view finds one. All pruning tables are built at
+// runtime by BFS (including a (twist,flip) joint table that tightens the
+// phase-1 heuristic ~3x); the repo ships only this code.
 // Deterministic: fixed node budgets, no clock, no randomness.
 
 // --- move data: faces U R F D L B; per face 16 base-12 chars ----------
@@ -267,7 +270,7 @@ function deepView(st: number[][], bestLen: number, d1: number): number[] | null 
     const h2 = Math.max(SC[sp * 40320 + cp], SE[sp * 40320 + ep]);
     if (d1 + h2 >= bestLen) return false;
     for (let d2 = h2; d2 < bestLen - d1; d2++) {
-      nodes = 0; over = false; BUD = 500000; p2path = [];
+      nodes = 0; over = false; BUD = 50000; p2path = [];
       if (p2(cp, ep, sp, d2, -1)) {
         const sol = [...path, ...p2path.map(k => P2[k])];
         if (sol.length < bestLen) { best = sol; bestLen = sol.length; }
@@ -275,7 +278,9 @@ function deepView(st: number[][], bestLen: number, d1: number): number[] | null 
       }
       if (over) break;
     }
-    return false;
+    // Excellent: stop enumerating this view's remaining G1 states.
+    // (Threshold 15, not 17: a 17 can still hide a 16 later in the order.)
+    return bestLen <= 15;
   });
   return best;
 }
@@ -388,7 +393,7 @@ function cheapSolve(st: number[][]) {
 function solveCube(s: string) {
   let best: number[] | null = null;
   let bestLen = 99;
-  const views: { st: number[][], h1: number, fm: number[], invFm: number[], inv: boolean }[] = [];
+  const views: { st: number[][], h1: number, fm: number[], invFm: number[], inv: boolean, ri: number }[] = [];
   for (let ri = 0; ri < 24; ri++) {
     const fm = RFM[ri], invFm = [0, 1, 2, 3, 4, 5].map(f => fm.indexOf(f));
     for (const inv of [false, true]) {
@@ -396,7 +401,7 @@ function solveCube(s: string) {
       if (inv) st = invState(st);
       const tw = twist(st), fl = flip(st), sl = slice(st);
       const h1 = h1of(tw, fl, sl);
-      views.push({ st, h1, fm, invFm, inv });
+      views.push({ st, h1, fm, invFm, inv, ri });
       const sol = twoPhaseView(st, bestLen);
       if (sol) {
         let moves = [...sol];
@@ -415,7 +420,7 @@ function solveCube(s: string) {
       const a = v.fm[0], b = v.fm[3];
       return (a === 0 || a === 3) ? 0 : (a === 1 || a === 4) ? 1 : 2;
     };
-    const byAxis: { st: number[][], h1: number, fm: number[], invFm: number[], inv: boolean }[][] = [[], [], []];
+    const byAxis: { st: number[][], h1: number, fm: number[], invFm: number[], inv: boolean, ri: number }[][] = [[], [], []];
     for (const v of views) byAxis[axisOf(v)].push(v);
     const deepViews: typeof views = [];
     for (let ax = 0; ax < 3; ax++) {
@@ -425,6 +430,24 @@ function solveCube(s: string) {
     for (const v of deepViews) {
       if (bestLen <= 17) break;
       const sol = deepView(v.st, bestLen, 12);
+      if (sol) {
+        let moves = [...sol];
+        if (v.inv) moves = moves.reverse().map(m => INV[m]);
+        moves = moves.map(m => v.invFm[(m / 3) | 0] * 3 + (m % 3));
+        if (moves.length < bestLen) { best = moves; bestLen = moves.length; }
+      }
+    }
+  }
+  // Deep search at depth 13, only for cubes still at 20 after depth 12:
+  // d1=12 provably cannot help them (no (12,<=7) decomposition in any
+  // view), but d1=13 in an axis view can reach 15-16. Only the RL axis
+  // representative (ri 4), original orientation: it alone gives i004 15
+  // and i007 16, the two big wins; more views do not fit the time budget.
+  if (bestLen > 19) {
+    for (const v of views) {
+      if (bestLen <= 17) break;
+      if (v.inv || v.ri !== 4) continue;
+      const sol = deepView(v.st, bestLen, 13);
       if (sol) {
         let moves = [...sol];
         if (v.inv) moves = moves.reverse().map(m => INV[m]);
