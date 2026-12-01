@@ -67,6 +67,7 @@ function sl(st){
   return C(p[3],4)+C(p[2],3)+C(p[1],2)+C(p[0],1);
 }
 function pr(a,n){let r=0;for(let i=0;i<n-1;i++){let c=0;for(let j=i+1;j<n;j++)if(a[j]<a[i])c++;r+=c*FT[n-1-i]}return r}
+function sp4(e){const a=e[8]-8,b=e[9]-8,c=e[10]-8,d=e[11]-8;return ((b<a)+(c<a)+(d<a))*6+((c<b)+(d<b))*2+(d<c)}
 function un(r,n){
   const a=[],rem=[];for(let i=0;i<n;i++)rem.push(i);
   for(let i=0;i<n;i++){const f=FT[n-1-i],d=(r/f)|0;r-=d*f;a.push(rem.splice(d,1)[0])}
@@ -146,7 +147,7 @@ function bT(){
     fr=nx;
   }
 }
-function h1(tw,fl,sl){return Math.max(SF[sl*2048+fl],ST[sl*2187+tw],TF[tw*2048+fl])}
+function h1(tw,fl,sl){const a=sl*2048,b=sl*2187,c=tw*2048;return Math.max(SF[a+fl],ST[b+tw],TF[c+fl])}
 function p2(cp,ep,sl,lim,prev){
   nodes++;if(over||nodes>BUD){over=true;return false}
   if(cp===0&&ep===0&&sl===0)return true;
@@ -178,10 +179,11 @@ function eG(tw0,fl0,sl0,d1,maxN,cb){
     if(h>d1-depth)return false;
     if(h===0&&depth===d1){count++;return cb(path.slice(0,depth))}
     if(depth===d1)return false;
+    const A=tw*18,B=fl*18,C=sl*18;
     for(let m=0;m<18;m++){
       if(prev>=0){const pf=(prev/3)|0,cf=(m/3)|0;if(cf===pf||(cf===(pf+3)%6&&cf<pf))continue}
       path[depth]=m;
-      if(dfs(TW[tw*18+m],FL[fl*18+m],SL[sl*18+m],depth+1,m))return true;
+      if(dfs(TW[A+m],FL[B+m],SL[C+m],depth+1,m))return true;
       if(count>=maxN)return true;
     }
     return false;
@@ -197,7 +199,7 @@ function dV(st,bestLen,d1){
   eG(tw0,fl0,sl0,d1,1e9,path=>{
     for(let i=0;i<4;i++)for(let j=0;j<st[i].length;j++)w[i][j]=st[i][j];
     for(const m of path)app(w,m);
-    const cp=pr(w[0],8),ep=pr(w[2].slice(0,8),8),sp=pr(w[2].slice(8).map(x=>x-8),4);
+    const cp=pr(w[0],8),ep=pr(w[2],8),sp=sp4(w[2]);
     const h2=Math.max(SC[sp*40320+cp],SE[sp*40320+ep]);
     if(d1+h2>=bestLen)return false;
     for(let d2=h2;d2<bestLen-d1;d2++){
@@ -240,10 +242,10 @@ function tV(st,bestLen){
   const w=[st[0].slice(),st[1].slice(),st[2].slice(),st[3].slice()];
   for(let d1=h0;d1<=h0+3&&d1<bestLen;d1++){
     const cand=[];
-    eG(tw0,fl0,sl0,d1,500,path=>{
+    eG(tw0,fl0,sl0,d1,250,path=>{
       for(let i=0;i<4;i++)for(let j=0;j<st[i].length;j++)w[i][j]=st[i][j];
       for(const m of path)app(w,m);
-      const cp=pr(w[0],8),ep=pr(w[2].slice(0,8),8),sp=pr(w[2].slice(8).map(x=>x-8),4);
+      const cp=pr(w[0],8),ep=pr(w[2],8),sp=sp4(w[2]);
       const h2=Math.max(SC[sp*40320+cp],SE[sp*40320+ep]);
       if(d1+h2<bestLen)cand.push({h2,cp,ep,sp,path:[...path]});
       return false;
@@ -274,13 +276,16 @@ function sC(s){
       if(inv)st=iS(st);
       const h0=h1(tw(st),fl(st),sl(st));
       vs.push({st,h1:h0,fm,invFm:iF,inv,ri});
-      const sol=tV(st,L);
-      if(sol){
-        let mv=[...sol];
-        if(inv)mv=mv.reverse().map(m=>INV[m]);
-        mv=mv.map(m=>iF[(m/3)|0]*3+(m%3));
-        if(mv.length<L){best=mv;L=mv.length}
-      }
+    }
+  }
+  vs.sort((a,b)=>a.h1-b.h1);
+  for(const v of vs.slice(0,24)){
+    const sol=tV(v.st,L);
+    if(sol){
+      let mv=[...sol];
+      if(v.inv)mv=mv.reverse().map(m=>INV[m]);
+      mv=mv.map(m=>v.invFm[(m/3)|0]*3+(m%3));
+      if(mv.length<L){best=mv;L=mv.length}
     }
   }
   if(L>17){
@@ -290,7 +295,7 @@ function sC(s){
     const dv=[];
     for(let a=0;a<3;a++){
       by[a].sort((x,y)=>x.h1-y.h1);
-      for(let k=0;k<2&&k<by[a].length;k++)if((a||!k)&&(a!==2||!k))dv.push(by[a][k]);
+      for(let k=0;k<2&&k<by[a].length;k++)if(a===1)dv.push(by[a][k]);
     }
     for(const v of dv){
       if(L<=17)break;
