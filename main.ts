@@ -215,6 +215,50 @@ function dV(st,bestLen,d1){
   });
   return best;
 }
+function d14(st,bestLen){
+  const tw0=tw(st),fl0=fl(st),sl0=sl(st);
+  if(h1(tw0,fl0,sl0)>14||14>=bestLen)return null;
+  let best=null;
+  const w=[st[0].slice(),st[1].slice(),st[2].slice(),st[3].slice()];
+  const path=new Array(14);
+  const dfs=(tw,fl,sl,depth,prev)=>{
+    if(best)return true;
+    const h=h1(tw,fl,sl);
+    if(h>14-depth)return false;
+    if(h===0&&depth===14){
+      for(let i=0;i<4;i++)for(let j=0;j<st[i].length;j++)w[i][j]=st[i][j];
+      for(const m of path)app(w,m);
+      const cp=pr(w[0],8),ep=pr(w[2],8),sp=sp4(w[2]);
+      const h2=Math.max(SC[sp*40320+cp],SE[sp*40320+ep]);
+      if(14+h2>=bestLen)return false;
+      for(let d2=h2;d2<bestLen-14;d2++){
+        nodes=0;over=false;BUD=500000;p2p=[];
+        if(p2(cp,ep,sp,d2,-1)){
+          const sol=[...path,...p2p.map(k=>P2[k])];
+          if(sol.length<bestLen){best=sol;bestLen=sol.length}
+          break;
+        }
+        if(over)break;
+      }
+      return best!==null;
+    }
+    if(depth===14)return false;
+    const A=tw*18,B=fl*18,C=sl*18;
+    const O=[];
+    for(let m=0;m<18;m++){
+      if(prev>=0){const pf=(prev/3)|0,cf=(m/3)|0;if(cf===pf||(cf===(pf+3)%6&&cf<pf))continue}
+      O.push([h1(TW[A+m],FL[B+m],SL[C+m]),m]);
+    }
+    O.sort((a,b)=>a[0]-b[0]);
+    for(const o of O){
+      const m=o[1];path[depth]=m;
+      if(dfs(TW[A+m],FL[B+m],SL[C+m],depth+1,m))return true;
+    }
+    return false;
+  };
+  dfs(tw0,fl0,sl0,0,-1);
+  return best;
+}
 function bR(){
   const dec=s=>[...s].map(c=>c.charCodeAt(0)-48);
   const X=dec(RX),Y=dec(RY);
@@ -323,6 +367,18 @@ function sC(s){
       }
     }
   }
+  }
+  if(L>18){
+    for(const v of vs){
+      if(L<=18)break;
+      const sol=d14(v.st,L);
+      if(sol){
+        let mv=[...sol];
+        if(v.inv)mv=mv.reverse().map(m=>INV[m]);
+        mv=mv.map(m=>v.invFm[(m/3)|0]*3+(m%3));
+        if(mv.length<L){best=mv;L=mv.length}
+      }
+    }
   }
   if(!best)best=tV(parse(s),99)||[];
   return best;
